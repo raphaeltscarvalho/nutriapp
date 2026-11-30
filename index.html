@@ -272,6 +272,18 @@ details.box>.inner{padding:2px 14px 14px}
 .kb em{font-style:normal;font-size:10px;font-weight:600;font-variant-numeric:tabular-nums}
 .kb span{font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
 .kb.empty i{background:var(--soft);height:3px!important}
+.simgrid{display:grid;gap:10px 14px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:14px}
+.simgrid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted);font-weight:500;min-width:0}
+.simhero{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.simbig{background:var(--accent-soft);border-radius:10px;padding:12px 14px;min-width:0}
+.simbig .k{font-size:12px;color:var(--muted);font-weight:500}
+.simbig .v{font:600 30px/1.15 var(--font-head);font-variant-numeric:tabular-nums}
+.simbig .v small{font:500 14px var(--font-body);color:var(--muted);margin-left:3px}
+.simbig .d{font-size:12px;color:var(--muted)}
+.simmsg{padding:10px 12px;border-radius:8px;background:var(--warn-bg);color:var(--warn);font-size:13px}
+.simtbl{margin-top:14px}
+.simtbl h3{margin-bottom:6px}
+tr.simcur td{font-weight:700;background:var(--accent-soft)}
 @media (prefers-reduced-motion: reduce){*{transition:none!important}}
 </style>
 
@@ -294,6 +306,19 @@ details.box>.inner{padding:2px 14px 14px}
 <!-- ============ AVALIAÇÕES ============ -->
 <section id="tab-aval" role="tabpanel" aria-labelledby="t-aval" hidden>
   <div class="kpis" id="kpis"></div>
+
+  <div class="panel" id="simPanel">
+    <div class="panel-head">
+      <h2>Simulador de meta</h2>
+      <p>Informe o % de gordura que você quer atingir e quanto da perda de peso deve ser massa magra. O cálculo parte da sua última avaliação.</p>
+    </div>
+    <div class="simgrid">
+      <label>% de gordura pretendido<input class="txt" id="simF" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Perda de massa magra estimada (% da perda total de peso)<input class="txt" id="simP" type="text" inputmode="decimal" autocomplete="off"></label>
+      <label>Ritmo de perda (kg por mês)<input class="txt" id="simR" type="text" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <div id="simOut" role="status"></div>
+  </div>
 
   <div class="panel">
     <div class="panel-head">
@@ -929,8 +954,59 @@ function onSubmit(e){
   }).catch(function(){msg.className='msg err';msg.textContent='Não foi possível salvar agora. Tente de novo.'});
 }
 
+function initSim(){
+  var v=LS.get('an:sim')||{};
+  var all=rowsAll(),L=all[all.length-1];
+  var f=v.f!=null?v.f:(L.gordIndPct!=null?L.gordIndPct:18.5);
+  $('#simF').value=String(f).replace('.',',');
+  $('#simP').value=String(v.p!=null?v.p:20).replace('.',',');
+  $('#simR').value=String(v.r!=null?v.r:4).replace('.',',');
+  ['#simF','#simP','#simR'].forEach(function(s){$(s).addEventListener('input',function(){
+    LS.set('an:sim',{f:parseNum($('#simF').value),p:parseNum($('#simP').value),r:parseNum($('#simR').value)});
+    renderSim();
+  })});
+}
+function simCalc(P,G,f,p){
+  var fr=f/100,pr=p/100,den=1-pr-fr;
+  if(den<=0)return null;
+  var Lw=(G-fr*P)/den;
+  if(Lw<=0||Lw>=P)return null;
+  return {W:P-Lw,L:Lw,fat:(1-pr)*Lw,ffm:pr*Lw};
+}
+function renderSim(){
+  var all=rowsAll(),L=all[all.length-1],el=$('#simOut');
+  if(L.peso==null||(L.gordPct==null&&L.gordKg==null)){el.innerHTML='<p class="muted">A última avaliação não tem % de gordura. Registre uma avaliação com esse dado para usar o simulador.</p>';return}
+  var P=L.peso,G=L.gordKg!=null?L.gordKg:P*L.gordPct/100,f0=G/P*100;
+  var f=parseNum($('#simF').value),p=parseNum($('#simP').value),r=parseNum($('#simR').value);
+  function msg(t){el.innerHTML='<div class="simmsg">'+t+'</div>'}
+  if(f==null||isNaN(f)||f<5||f>60)return msg('Informe o % de gordura pretendido entre 5 e 60.');
+  if(p==null||isNaN(p)||p<0||p>=100)return msg('Informe o percentual de perda de massa magra entre 0 e 99.');
+  if(f>=f0)return msg('Você já está em '+nf(f0,1)+'% de gordura, igual ou abaixo do pretendido. Escolha um valor menor que '+nf(f0,1)+'%.');
+  var res=simCalc(P,G,f,p);
+  if(!res)return msg('Com '+nf(p,0)+'% da perda vindo de massa magra, não é possível chegar a '+nf(f,1)+'% de gordura. Reduza o percentual de perda magra ou aumente o % de gordura pretendido.');
+  var h2=Math.pow(ALTURA/100,2),imc=res.W/h2;
+  var h='<div class="simhero">'+
+   '<div class="simbig"><div class="k">Peso estimado</div><div class="v">'+nf(res.W,1)+'<small>kg</small></div><div class="d">'+sgn(-res.L,1)+' kg em relação a '+nf(P,1)+' kg ('+fmtD(L.data)+')</div></div>'+
+   '<div class="simbig"><div class="k">Gordura a perder</div><div class="v">'+nf(res.fat,1)+'<small>kg</small></div><div class="d">de '+nf(G,1)+' para '+nf(G-res.fat,1)+' kg</div></div>'+
+   '<div class="simbig"><div class="k">Massa livre de gordura a perder</div><div class="v">'+nf(res.ffm,1)+'<small>kg</small></div><div class="d">de '+nf(P-G,1)+' para '+nf(P-G-res.ffm,1)+' kg</div></div>'+
+   '<div class="simbig"><div class="k">IMC estimado</div><div class="v">'+nf(imc,1)+'<small>kg/m²</small></div><div class="d">hoje: '+nf(P/h2,1)+' kg/m²</div></div>';
+  if(r!=null&&!isNaN(r)&&r>0){
+    var months=res.L/r,d=new Date(Date.now()+months*DM*864e5);
+    h+='<div class="simbig"><div class="k">Prazo no ritmo informado</div><div class="v">'+nf(months,1)+'<small>meses</small></div><div class="d">por volta de '+MES[d.getMonth()]+'/'+d.getFullYear()+', a '+nf(r,1)+' kg por mês</div></div>';
+  }
+  h+='</div>';
+  var rows=[0,10,20,30];if(rows.indexOf(Math.round(p))<0||Math.round(p)!==p)rows.push(p);rows.sort(function(a,b){return a-b});
+  h+='<div class="simtbl"><h3>Como o peso muda com a perda de massa magra</h3><div class="tw"><table><thead><tr><th>% da perda que é massa magra</th><th>Peso estimado</th><th>Perda total</th><th>Gordura perdida</th><th>Massa livre de gordura perdida</th></tr></thead><tbody>';
+  rows.forEach(function(pp){
+    var q=simCalc(P,G,f,pp);if(!q)return;
+    h+='<tr'+(pp===p?' class="simcur"':'')+'><td>'+nf(pp,pp%1?1:0)+'%</td><td>'+nf(q.W,1)+' kg</td><td>'+nf(q.L,1)+' kg</td><td>'+nf(q.fat,1)+' kg</td><td>'+nf(q.ffm,1)+' kg</td></tr>';
+  });
+  h+='</tbody></table></div></div>';
+  h+='<p class="note">Hoje você está com '+nf(f0,1)+'% de gordura ('+nf(G,1)+' kg de gordura e '+nf(P-G,1)+' kg de massa livre de gordura). Aqui “massa magra” significa tudo o que não é gordura, incluindo a água do corpo, por isso o valor é maior que o campo “Massa magra” da avaliação, que não conta a água. A conta supõe que o percentual de perda magra vale para toda a perda de peso até a meta, e é uma estimativa: quanto mais proteína e treino de força, menor tende a ser a perda de massa magra. A avaliação real pode divergir.</p>';
+  el.innerHTML=h;
+}
 function renderAval(){
-  renderKpis();renderChips();drawChart();renderTrends();renderDecomp();renderRisks();renderFullTable();renderExtras();
+  renderSim();renderKpis();renderChips();drawChart();renderTrends();renderDecomp();renderRisks();renderFullTable();renderExtras();
 }
 
 /* ================= plano alimentar ================= */
@@ -1293,7 +1369,7 @@ function bind(){
 }
 
 /* ================= início ================= */
-renderForm();renderPlano();bind();
+renderForm();renderPlano();bind();initSim();
 renderAval();renderDiary();
 showTab(location.hash.slice(1)||'avaliacoes');
 setStatus('loading');
